@@ -10891,10 +10891,6 @@ function inAnyCat(drug, cids) {
   return (drug.xcat || []).some(c => cids.includes(c));
 }
 
-/** 指定カテゴリの薬剤を抽出 */
-function drugsInCat(drugs, cid) {
-  return drugs.filter(d => inCat(d, cid));
-}
 
 
 // ===== data/alt-map.js =====
@@ -12447,17 +12443,6 @@ function calcBMI(height, weight) {
   return weight / Math.pow(height / 100, 2);
 }
 
-/**
- * 推奨体重戦略の判定
- * @returns {'tbw'|'ibw'|'adjbw'}
- */
-function recommendBodyWeight(tbw, ibw) {
-  if (!tbw || !ibw) return 'tbw';
-  // TBW > IBW × 1.3 → 肥満、補正体重を推奨
-  if (tbw > ibw * 1.3) return 'adjbw';
-  // TBW < IBW × 0.9 → 痩せ、IBWより実体重採用が安全（薬物量過大を避ける）
-  return 'tbw';
-}
 
 /**
  * DuBois式 BSA
@@ -12715,20 +12700,6 @@ const SEARCH_INDEX = DRUGS.map(d => {
   };
 });
 
-/**
- * クエリとトークンのマッチスコア計算
- * bulk-matchと同じロジックで一貫性を保つ
- */
-function matchScore(query, token) {
-  if (!query || !token) return 0;
-  if (query === token) return 1000 + token.length;
-  if (token.startsWith(query)) return 500 + (query.length / token.length) * 100;
-  if (token.includes(query)) return 100 + (query.length / token.length) * 100;
-  if (query.includes(token) && token.length >= 2) {
-    return 50 + (token.length / query.length) * 50;
-  }
-  return 0;
-}
 function searchDrugs(q, limit = 12) {
   if (!q) return [];
   const nq = norm(q);
@@ -12784,7 +12755,7 @@ function validateInputs(inputs) {
   }
   // BMI極端値の警告
   if (height && weight && !errors.height && !errors.weight) {
-    const bmi = weight / Math.pow(height/100, 2);
+    const bmi = calcBMI(height, weight);
     if (bmi < 12 || bmi > 50) errors.bmiNote = `※BMI ${bmi.toFixed(1)}: 極端な体格`;
   }
   return errors;
@@ -12939,10 +12910,6 @@ async function tryAuth(pin) {
     return { ok: false, reason: 'too-many', fails };
   }
   return { ok: false, reason: 'wrong', fails, remaining: MAX_ATTEMPTS - fails };
-}
-function logout() {
-  lsRemove(KEY_AUTH);
-  location.reload();
 }
 
 // =============================================
@@ -13134,15 +13101,6 @@ const KEY_OPTIN = 'jsnp_usage_optin_v1';   // 'yes'/'no'/null
 const KEY_LOG = 'jsnp_usage_log_v1';       // {drugId: {count, lastUsed}}
 const MAX_ENTRIES = 200;
 
-function lsGet(key) {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-function lsSet(key, val) {
-  try { localStorage.setItem(key, val); } catch {}
-}
-function lsRemove(key) {
-  try { localStorage.removeItem(key); } catch {}
-}
 function getOptIn() {
   return lsGet(KEY_OPTIN);  // null = 未決定 / 'yes' / 'no'
 }
@@ -13407,13 +13365,6 @@ function renderAucBar(ratio, max = 8) {
   </span>`;
 }
 
-/**
- * 薬剤の最大AUC倍率を取得
- */
-function getMaxAucRatio(drug) {
-  const ratios = getDrugAucRatios(drug);
-  return ratios.length ? Math.max(...ratios) : null;
-}
 
 
 // ===== src/render-drug.js =====
@@ -13761,11 +13712,6 @@ function renderDrugCard(drug, renal, isSelected, isOpen) {
 // =============================================
 
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;',
-  }[c]));
-}
 
 /**
  * brand配列から表示用の商品名リストを抽出
@@ -14008,11 +13954,6 @@ function renderCategoryComparison(cat, label, allDrugs, renal, selectedSet) {
 // =============================================
 
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;',
-  }[c]));
-}
 
 /**
  * 選択薬剤群に対する高リスク + 相互作用警告のHTML
@@ -14437,9 +14378,6 @@ function closeHelp() {
   document.body.style.overflow = '';
   if (hpLastFocus && hpLastFocus.focus) hpLastFocus.focus();
 }
-function isHelpOpen() {
-  return !!hpRoot && hpRoot.dataset.visible === 'true';
-}
 
 
 // ===== src/guide.js =====
@@ -14659,9 +14597,6 @@ function closeGuide() {
   document.body.style.overflow = '';
   if (gdLastFocus && gdLastFocus.focus) gdLastFocus.focus();
 }
-function isGuideOpen() {
-  return !!gdRoot && gdRoot.dataset.visible === 'true';
-}
 
 
 // ===== src/main.js =====
@@ -14688,11 +14623,6 @@ function isGuideOpen() {
 
 const MAX_SELECT = 10;
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;',
-  }[c]));
-}
 
 // =============================================
 // 数値パース（空文字 → null）
