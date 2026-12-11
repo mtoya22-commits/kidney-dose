@@ -3786,16 +3786,6 @@ section { margin-top: 16px; }
 
         <span class="field-error" id="err-bmi" style="display:block;text-align:center;margin-top:6px"></span>
 
-        <div class="formula-row" role="radiogroup" aria-label="eGFR算出式">
-          <button class="formula-btn" data-formula="mdrd"
-                  role="radio" aria-selected="true">MDRD式（推奨）</button>
-          <button class="formula-btn" data-formula="ckdepi"
-                  role="radio" aria-selected="false">CKD-EPI 2021</button>
-        </div>
-        <p style="font-size:9.5px;color:var(--ink-4);margin-top:4px;line-height:1.5">
-          ※ CKD-EPI 2021はrace coefficientを廃止した式。日本人への適用は議論があり、JSNP第39版はMDRD式を採用。
-        </p>
-
         <div class="formula-row" role="radiogroup" aria-label="CCr計算用体重" style="margin-top:8px">
           <button class="formula-btn" data-bw="auto" role="radio" aria-selected="true">自動</button>
           <button class="formula-btn" data-bw="tbw" role="radio" aria-selected="false">実体重</button>
@@ -3812,7 +3802,7 @@ section { margin-top: 16px; }
             <div class="result-cell result-cell--egfr">
               <div class="result-label">
                 <span>eGFR</span>
-                <span class="result-formula" id="egfr-formula">(MDRD)</span>
+                <span class="result-formula" id="egfr-formula">(日本腎臓学会式)</span>
               </div>
               <div class="result-value" id="egfr-val">—</div>
               <div class="result-unit" id="egfr-unit">mL/min（個別化・判定に使用）</div>
@@ -11362,7 +11352,7 @@ const ALT_MAP = {
 // =============================================
 const APP_VERSION = {
   // アプリのコードバージョン (semver)
-  app: '1.21.0',
+  app: '1.21.1',
   // 薬剤データの根拠
   source: 'JSNP第39版',
   sourceYear: 2026,
@@ -11401,6 +11391,14 @@ const CHANGE_TYPES = {
   fix:  { icon: '🔧', label: '修正' },
 };
 const CHANGELOG = [
+  {
+    v: '1.21.1',
+    date: '2026-12-11',
+    title: 'eGFRの式を日本腎臓学会式に統一',
+    items: [
+      { type: 'fix', text: 'eGFRの式の切り替え（MDRD式／CKD-EPI 2021）をなくし、<b>日本腎臓学会の日本人GFR推算式</b>に統一しました。これまで「MDRD式」と表示していた式と計算は同じで、名前を<b>CKD診療ガイド2024 表12-1</b>に合わせました。CKD-EPI 2021は日本人向けの係数がないため外しています。' },
+    ],
+  },
   {
     v: '1.21.0',
     date: '2026-12-11',
@@ -11807,8 +11805,8 @@ const HELP_SECTIONS = [
     items: [
       { t: '身体情報から計算',
         d: '年齢・身長・体重・血清Cr・性別を入れると、eGFR と CCr を同時に算出します。' },
-      { t: 'eGFRの式を選べる',
-        d: 'MDRD式（JSNP準拠・推奨）と CKD-EPI 2021 を切り替えられます。' },
+      { t: 'eGFRは日本腎臓学会式',
+        d: '日本人のGFR推算式（194×Cr^−1.094×年齢^−0.287、女性×0.739）で計算します。CKD診療ガイド2024 表12-1 と同じ式です。' },
       { t: '個別化eGFRに自動換算',
         d: '標準化eGFR × 体表面積 ÷ 1.73 で換算します。体格の小さい患者ほど値が下がり、判定が適正化されます。' },
       { t: 'CKDステージを自動判定',
@@ -12435,26 +12433,12 @@ function getHighRiskInfo(drugId) {
 // =============================================
 
 /**
- * MDRD式 (日本人係数)
+ * 日本腎臓学会の日本人GFR推算式（JSN eGFR）
  * @returns {number} eGFR (mL/min/1.73m²)
  */
-function calcMDRD(scr, age, sex) {
+function calcJSNeGFR(scr, age, sex) {
   let g = 194 * Math.pow(scr, -1.094) * Math.pow(age, -0.287);
   if (sex === 'female') g *= 0.739;
-  return Math.round(g * 10) / 10;
-}
-
-/**
- * CKD-EPI 2021 (race coefficient廃止版)
- * 注: 日本人への適用は議論あり。MDRDが第一選択推奨。
- * @returns {number} eGFR (mL/min/1.73m²)
- */
-function calcCKDEPI2021(scr, age, sex) {
-  const k = sex === 'female' ? 0.7 : 0.9;
-  const a = sex === 'female' ? -0.241 : -0.302;
-  const r = scr / k;
-  let g = 142 * Math.pow(Math.min(r, 1), a) * Math.pow(Math.max(r, 1), -1.200) * Math.pow(0.9938, age);
-  if (sex === 'female') g *= 1.012;
   return Math.round(g * 10) / 10;
 }
 
@@ -12578,7 +12562,7 @@ function getCGA(gStage, proteinuria = 'unknown') {
 function calcRenalFunction(input) {
   const {
     age, height, weight, scr, sex,
-    formula = 'mdrd', dialysis = 'no',
+    dialysis = 'no',
     bwStrategy = 'auto',  // 'auto'|'tbw'|'ibw'|'adjbw'
   } = input;
   const result = {
@@ -12587,7 +12571,7 @@ function calcRenalFunction(input) {
     bwUsedKg: null, bwUsedKind: null,
     isDialysis: dialysis !== 'no',
     dialysisType: dialysis,
-    formula,
+    formula: 'jsn',
     errors: [],
   };
 
@@ -12603,9 +12587,7 @@ function calcRenalFunction(input) {
   if (result.errors.length) return result;
 
   // eGFR計算
-  result.eGFR = formula === 'ckdepi'
-    ? calcCKDEPI2021(scr, age, sex)
-    : calcMDRD(scr, age, sex);
+  result.eGFR = calcJSNeGFR(scr, age, sex);
 
   // CCr計算用の体重戦略
   let useBW = null;
@@ -12820,7 +12802,6 @@ function validateInputs(inputs) {
 
 const initialState = {
   mode: 'calc',           // 'calc' | 'direct'
-  formula: 'mdrd',        // 'mdrd' | 'ckdepi'
   inputs: {
     age: null, height: null, weight: null, scr: null,
     sex: 'male', dialysis: 'no',
@@ -12833,7 +12814,7 @@ const initialState = {
   renal: {
     eGFR: null, ccr: null, indGFR: null,
     isDialysis: false, dialysisType: 'no',
-    formula: 'mdrd',
+    formula: 'jsn',
     ibwUsed: false, ibwValue: null,
     errors: [],
   },
@@ -14692,7 +14673,6 @@ function recompute() {
     const { age, height, weight, scr, sex, dialysis, bwStrategy, proteinuria } = s.inputs;
     const renal = calcRenalFunction({
       age, height, weight, scr, sex,
-      formula: s.formula,
       dialysis,
       bwStrategy: bwStrategy || 'auto',
     });
@@ -14797,16 +14777,6 @@ function setupCalcInputs() {
     if (!el) return;
     el.addEventListener('input', () => { handler(el.value); recompute(); });
     el.addEventListener('change', () => { handler(el.value); recompute(); });
-  });
-
-  document.querySelectorAll('[data-formula]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const f = btn.dataset.formula;
-      setState({ formula: f });
-      document.querySelectorAll('[data-formula]').forEach(b =>
-        b.setAttribute('aria-selected', b.dataset.formula === f));
-      recompute();
-    });
   });
 
   // 体重戦略ピッカー
@@ -14916,7 +14886,6 @@ function renderCalcResult(renal) {
 
   // eGFR: 用量判定に使うのは個別化値なので、そちらを主役にする
   if (renal.eGFR !== null) {
-    document.getElementById('egfr-formula').textContent = `(${renal.formula === 'mdrd' ? 'MDRD' : 'CKD-EPI 2021'})`;
     renderStageWithCGA('egfr-stage', 'cga-note', renal.eGFR, renal);
     if (renal.indGFR !== null) {
       document.getElementById('egfr-val').textContent = renal.indGFR;
@@ -15269,7 +15238,7 @@ const ST_LABEL = {
 };
 
 function buildRecordText() {
-  const { selected, renal, inputs, mode, formula } = getState();
+  const { selected, renal, inputs, mode } = getState();
   const lines = [];
   const d = new Date();
   const ymd = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -15300,7 +15269,7 @@ function buildRecordText() {
     if (inputs.weight) p.push(`${inputs.weight}kg`);
     if (inputs.scr)    p.push(`SCr ${inputs.scr}`);
     if (p.length) {
-      const fml = formula === 'ckdepi' ? 'CKD-EPI 2021' : 'MDRD式';
+      const fml = '日本腎臓学会式';
       const bw = { auto:'体重自動', tbw:'実体重', adjbw:'補正体重' }[inputs.bwStrategy || 'auto'];
       lines.push(` ${p.join(' ')}（${fml}・${bw}）`);
     }
